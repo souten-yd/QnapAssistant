@@ -180,6 +180,8 @@ OpenRouter追加機能は0.5で導入し、ネットワーク/API Key実機疎�
 
 API：`GET /api/monitor`（ダッシュボード用の集約値）、`GET /api/debug/selfcheck`、`GET /api/debug/report[?download=1]`。依頼の本文・回答・ジョブIDは含みません。処理履歴は直近30件をメモリに保持し、再起動で消えます。
 
+同梱の llama.cpp は b12852（Gemma 4 対応）。変更履歴は `docs/CHANGELOG.md`。
+
 ## AVXなしCPU向けのllama.cpp改修（Q4_K / Q6_K）
 
 TS-253Be（Celeron J3455）はAVXを持たないため、標準のllama.cppではQ4_K/Q6_K（Q4_K_Mモデルの主な形式）の内積計算が逐次処理（スカラー）になります。`scripts/llama-patches/0001-*.patch` で、既存のAVX実装を128ビットのSSE4.1/SSSE3命令だけで書き直した経路を追加しています（AVX命令は使いません）。

@@ -24,10 +24,10 @@ permissions:
   actions: write
 
 env:
-  LLAMA_CPP_COMMIT: 6d05498314db1b57f81c271080018aa2d0b89be9
+  LLAMA_CPP_COMMIT: bb5aacd61dd8e3dd3ab500e8ea5ecdae40b25823
   QDK_COMMIT: 78c77b898fecba8f860b630177248b5fa3f5baaf
   BASELINE_QPKG_RELEASE: "v0.5.5"
-  RUNTIME_CACHE_VERSION: "ts253be-sse42-static-v2-sse-kquants"
+  RUNTIME_CACHE_VERSION: "ts253be-sse42-static-v3-b12852"
   # Runtime inside BASELINE_QPKG_RELEASE; reused only while it matches RUNTIME_CACHE_VERSION.
   BASELINE_RUNTIME_VERSION: "ts253be-sse42-static-v1"
   SHERPA_ONNX_VERSION: "1.13.4"

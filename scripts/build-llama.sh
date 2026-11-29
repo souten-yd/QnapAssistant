@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-LLAMA_CPP_COMMIT="${LLAMA_CPP_COMMIT:-6d05498314db1b57f81c271080018aa2d0b89be9}"
+LLAMA_CPP_COMMIT="${LLAMA_CPP_COMMIT:-bb5aacd61dd8e3dd3ab500e8ea5ecdae40b25823}"
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 SRC="$ROOT/.build/llama.cpp"
 BUILD="$SRC/build"
@@ -13,6 +13,7 @@ git clone --filter=blob:none https://github.com/ggml-org/llama.cpp.git "$SRC"
 git -C "$SRC" checkout --detach "$LLAMA_CPP_COMMIT"
 
 # Local patches for the SSE4.2-only target (TS-253Be / Celeron J3455, no AVX).
+# Target CPU is pinned to -march=goldmont (J3455), so no AVX instructions can be emitted.
 # 0001 adds SSE4.1/SSSE3 vec_dot paths for Q4_K and Q6_K, which otherwise fall back to scalar code.
 for patch in "$ROOT"/scripts/llama-patches/*.patch; do
   [ -e "$patch" ] || continue
@@ -27,6 +28,8 @@ cmake -S "$SRC" -B "$BUILD" -G Ninja \
   -DCMAKE_EXE_LINKER_FLAGS="-static" \
   -DGGML_STATIC=ON \
   -DGGML_NATIVE=OFF \
+  -DCMAKE_C_FLAGS="-march=goldmont" \
+  -DCMAKE_CXX_FLAGS="-march=goldmont" \
   -DGGML_SSE42=ON \
   -DGGML_AVX=OFF \
   -DGGML_AVX_VNNI=OFF \
