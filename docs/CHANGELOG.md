@@ -7,6 +7,9 @@
 - 設定 `LLM_DEVICE`（`auto` 既定 / `cpu` / `gpu`）と `GPU_LAYERS`（`all` 既定 / 数）を追加。`auto` は `/dev/dri/renderD*` と Vulkan の実デバイス（ソフトウェア描画の llvmpipe は除外）を確かめ、使えなければ・GPU 起動が途中で落ちれば CPU 版へ自動で戻る。`gpu` は GPU が使えなければ起動しない。
 - 自己診断に「内蔵GPU（Vulkan）」を追加。llama-server のログ先頭に使ったデバイスを記録。
 - ビルド：`scripts/build-llama-vulkan.sh`、Actions にキャッシュ付きの Vulkan バンドル工程と検証（AVX 命令なし・同梱ローダーで起動）を追加。
+- **LAN からのベンチマーク**（`POST/GET/DELETE /api/remote/bench*`・token 不要・LAN の私的アドレスだけ・遠隔のスイッチで閉じる）: 短い質問・記事の要約・英→日の翻訳・話題の語を 1 つずつ流し、仕事ごとの秒・読み込みと生成の tok/s・トークン数・答え・メモリの最大・温度・使った端末（cpu/gpu）を記録（`bench-results.json`・最大 50 件）。流している間はほかの LLM の要求を待たせ、設定とモデルはメモリの上書きだけで変え（config.env は書かない）、終わったらもとへ戻す。モデルの遠隔取得（`/api/remote/models/download`・Hugging Face の https と SHA-256 必須）。
+- llama.cpp の速さの設定を追加: `PROMPT_CACHE`・`CACHE_REUSE`・`CACHE_RAM`、Gemma 4 の MTP（`SPEC_DRAFT_MODEL`・`SPEC_DRAFT_N_MAX`。b12852 で使える）。既定は引数を足さない。
+- Actions に Go の試験（`go vet`・`go test`）を追加。落ちたら QPKG を作らない。
 - **この版は QNAP の実機で未測定**。速さと GPU の有無は実機で確認が必要（README「内蔵GPU」）。
 
 ## 0.6.0

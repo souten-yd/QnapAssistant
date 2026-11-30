@@ -247,6 +247,13 @@ When `LLM_PROVIDER=local`, behavior remains the existing local llama.cpp path.
 through its own bundled `ld.so` with `VK_DRIVER_FILES` pinned to the bundled Intel ICD, so host libraries are never used.
 The first line of each start in `llama-server.log` records the chosen device, and the self-check lists the GPU status.
 
+### llama.cpp speed settings (v0.7.0)
+
+`PROMPT_CACHE` (`0` = `--no-cache-prompt`), `CACHE_REUSE` (`N>0` = `--cache-reuse N`), `CACHE_RAM` (MiB, blank = llama.cpp default), and
+`SPEC_DRAFT_MODEL` / `SPEC_DRAFT_N_MAX` (Gemma 4 MTP speculative decoding: `--spec-draft-model <file under MODEL_DIR> --spec-type draft-mtp
+[--spec-draft-n-max N]`, available in the bundled b12852). Defaults add no arguments. The LAN benchmark (`docs/REMOTE.md`) can change these
+temporarily without touching `config.env`.
+
 ## Local GGUF download presets
 
 The Local GGUF models card includes **Ornith 1.0 9B Q4_K_M**

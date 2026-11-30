@@ -31,6 +31,9 @@ LLM_IDLE_TIMEOUT_SECONDS=300
 
 `LLM_AUTO_UNLOAD=0` は常駐、`1` は指定秒数のアイドル後にローカルllama.cppを停止します。生成中のstreamはactive requestとして保護され、途中でアンロードされません。
 
+### LAN からのベンチマーク（v0.7.0）
+LAN の PC から `POST /api/remote/bench` で、モデル・スレッド・文脈・prompt cache・CPU/内蔵GPU・MTP を変えて速さを測れます（token 不要・LAN の私的アドレスだけ・「遠隔の操作」のスイッチで閉じる。流している間はほかの LLM の要求が待たされ、終わるともとのモデルと設定に戻ります）。詳しくは `docs/REMOTE.md`。
+
 ### 内蔵GPU（Vulkan・実験的）
 
 ```text
