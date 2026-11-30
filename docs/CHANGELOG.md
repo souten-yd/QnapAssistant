@@ -1,0 +1,9 @@
+# 変更履歴
+
+## 0.6.0
+
+- 同梱の llama.cpp を b6d05498（2026-08-18）から **b12852**（bb5aacd61）へ更新。Gemma 4（E2B・E4B）に対応。Qwen3 も引き続き対応。
+- AVX 無し（TS-253Be / Celeron J3455）向けの `0001-x86-sse41-ssse3-q4_K-q6_K-vec-dot.patch`（Q4_K / Q6_K の SSE4.1/SSSE3 内積）は b12852 にそのまま当たる（上流に同等の改修は無く、外したパッチは無い）。
+- ビルドに `-march=goldmont` を明示し、AVX 系の命令が出ないようにした。
+- この PC での確認：ggml・llama のオブジェクトに ymm/zmm 命令が無いこと、`test-quantize-fns` 合格、Gemma 4 E2B Q4_0 の読み込みと生成が通ること。実機（QNAP）での速さは未測定。
+- `RUNTIME_CACHE_VERSION` を `ts253be-sse42-static-v3-b12852` に上げ、一度だけ llama.cpp を再ビルドする。
