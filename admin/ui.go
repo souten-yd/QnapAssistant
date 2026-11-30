@@ -63,7 +63,7 @@ body{font-family:system-ui;margin:0;background:#101217;color:#eee}.wrap{max-widt
 <div class="card"><h3>Voice response</h3><div class="grid"><div><label>Reply max tokens (0=backend default)</label><input id="VOICE_REPLY_MAX_TOKENS"></div><div><label>Temperature</label><input id="VOICE_REPLY_TEMPERATURE"></div></div><label>System prompt</label><textarea id="VOICE_SYSTEM_PROMPT"></textarea><button onclick="saveVoiceResponse()">Save voice response</button></div>
 <div class="card"><h3>Logs</h3><button onclick="logs('llama')">llama-server</button><button onclick="logs('admin')">manager</button><pre id="logs"></pre></div>
 </div><script>
-const localKeys=['THREADS','THREADS_BATCH','CONTEXT','BATCH','UBATCH','PARALLEL','ADMIN_PORT','BACKEND_PORT'];
+const localKeys=['THREADS','THREADS_BATCH','CONTEXT','BATCH','UBATCH','PARALLEL','LLM_DEVICE','GPU_LAYERS','ADMIN_PORT','BACKEND_PORT'];
 const residencyKeys=['LLM_AUTO_UNLOAD','LLM_IDLE_TIMEOUT_SECONDS','LLM_LOAD_TIMEOUT_SECONDS','LLM_GENERATE_TIMEOUT_SECONDS','ASR_AUTO_UNLOAD','ASR_IDLE_TIMEOUT_SECONDS','TTS_AUTO_UNLOAD','TTS_IDLE_TIMEOUT_SECONDS'];
 const orKeys=['OPENROUTER_BASE_URL','OPENROUTER_MODEL','OPENROUTER_FALLBACK_MODELS','OPENROUTER_PRESET','OPENROUTER_TEMPERATURE','OPENROUTER_TOP_P','OPENROUTER_REASONING_EFFORT','OPENROUTER_PROVIDER_SORT','OPENROUTER_ALLOW_FALLBACKS','OPENROUTER_REQUIRE_PARAMETERS','OPENROUTER_DATA_COLLECTION','OPENROUTER_ZDR','OPENROUTER_PROVIDER_ONLY','OPENROUTER_PROVIDER_IGNORE','OPENROUTER_MAX_PRICE_PROMPT','OPENROUTER_MAX_PRICE_COMPLETION','OPENROUTER_HTTP_REFERER','OPENROUTER_X_TITLE'];
 const voiceKeys=['VOICE_PROFILE_DEFAULT','VOICE_GENERIC_SAMPLE_RATE','VOICE_GENERIC_PEAK_TARGET','VOICE_GENERIC_STRIP_EMOJI','VOICE_GENERIC_STREAM_FORMAT','VOICE_GENERIC_CHUNK_MIN_CHARS','VOICE_GENERIC_CHUNK_MAX_CHARS','VOICE_M5_SAMPLE_RATE','VOICE_M5_PEAK_TARGET','VOICE_M5_STRIP_EMOJI','VOICE_M5_STREAM_FORMAT','VOICE_M5_CHUNK_MIN_CHARS','VOICE_M5_CHUNK_MAX_CHARS'];
@@ -179,5 +179,5 @@ async function refreshLocalDownload(){try{let d=await j('/api/models/download');
 async function pollLocalDownload(){await refreshLocalDownload();setTimeout(pollLocalDownload,1000)}
 refreshLocalModels().catch(()=>{});pollLocalDownload();
 async function logs(t){let r=await fetch('/api/logs?target='+t+'&lines=400');el('logs').textContent=await r.text()}
-el('form').innerHTML=localKeys.map(k=>'<div><label>'+k+'</label><input id="'+k+'"></div>').join('');refresh();setInterval(refresh,5000);
+el('form').innerHTML=localKeys.map(k=>k==='LLM_DEVICE'?'<div><label>LLM_DEVICE (auto / cpu / gpu)</label><select id="LLM_DEVICE"><option value="auto">auto</option><option value="cpu">cpu</option><option value="gpu">gpu</option></select></div>':'<div><label>'+k+(k==='GPU_LAYERS'?' (all or number)':'')+'</label><input id="'+k+'"></div>').join('');refresh();setInterval(refresh,5000);
 </script></body></html>`

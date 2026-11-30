@@ -1,7 +1,13 @@
 # 変更履歴
 
-## 0.6.1 — 2026-11-30
+## 0.7.0 — 2026-11-30
+
 - 推論 PC からの遠隔の操作（LAN の中だけ・ペアリングの token が要る）: 更新（GitHub の Release だけ・SHA-256 を照らす）・負荷の記録（1 分ごと・まとめ書き・30 日）・データの書き出し。設定の「遠隔の操作」のスイッチで無効にできる。既存の口は変えていない。
+- 内蔵 GPU（TS-253Be の Intel HD Graphics 500・Gen9）で llama.cpp を動かす **Vulkan 版 llama-server** を CPU 版と並べて同梱（`x86_64/bin/vulkan/`）。Mesa の ANV ドライバ・Vulkan ローダー・glibc を一式同梱し、同梱の ld.so 経由で起動するので QTS の glibc に依存しない。
+- 設定 `LLM_DEVICE`（`auto` 既定 / `cpu` / `gpu`）と `GPU_LAYERS`（`all` 既定 / 数）を追加。`auto` は `/dev/dri/renderD*` と Vulkan の実デバイス（ソフトウェア描画の llvmpipe は除外）を確かめ、使えなければ・GPU 起動が途中で落ちれば CPU 版へ自動で戻る。`gpu` は GPU が使えなければ起動しない。
+- 自己診断に「内蔵GPU（Vulkan）」を追加。llama-server のログ先頭に使ったデバイスを記録。
+- ビルド：`scripts/build-llama-vulkan.sh`、Actions にキャッシュ付きの Vulkan バンドル工程と検証（AVX 命令なし・同梱ローダーで起動）を追加。
+- **この版は QNAP の実機で未測定**。速さと GPU の有無は実機で確認が必要（README「内蔵GPU」）。
 
 ## 0.6.0
 

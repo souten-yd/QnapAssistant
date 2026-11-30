@@ -233,6 +233,20 @@ fallbacks cannot leak into free-only mode.
 Other OpenAI-compatible endpoints are proxied without a request-body rewrite.
 When `LLM_PROVIDER=local`, behavior remains the existing local llama.cpp path.
 
+## Local llama.cpp device (CPU / integrated GPU)
+
+`LLM_DEVICE` selects the llama-server build for `LLM_PROVIDER=local`:
+
+| Value | Behavior |
+|---|---|
+| `auto` (default) | Use the bundled Vulkan build on the Intel iGPU when `/dev/dri/renderD*` exists and the bundled Mesa ANV driver enumerates a hardware device (software rasterizers such as llvmpipe do not count). Otherwise, or if the GPU start dies before becoming ready, fall back to the static CPU build until the service restarts. |
+| `cpu` | Always the static CPU build. |
+| `gpu` | Vulkan only; the LLM does not start if no GPU is usable. |
+
+`GPU_LAYERS` (`all` or a number, default `all`) is passed as `--n-gpu-layers` to the Vulkan build. The Vulkan build runs
+through its own bundled `ld.so` with `VK_DRIVER_FILES` pinned to the bundled Intel ICD, so host libraries are never used.
+The first line of each start in `llama-server.log` records the chosen device, and the self-check lists the GPU status.
+
 ## Local GGUF download presets
 
 The Local GGUF models card includes **Ornith 1.0 9B Q4_K_M**

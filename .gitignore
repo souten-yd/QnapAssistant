@@ -11,3 +11,4 @@ x86_64/bin/qnap-assistant
 *.qpkg
 *.part
 .DS_Store
+x86_64/bin/vulkan/
