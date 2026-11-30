@@ -86,7 +86,7 @@ type benchTaskResult struct {
 	GenTokens    int     `json:"gen_tokens"`
 	GenTPS       float64 `json:"gen_tps"`
 	Answer       string  `json:"answer"`
-	ServerRSS    int64   `json:"server_rss_peak_bytes"`    // llama-server の VmHWM（ここまでの最大）
+	ServerRSS    int64   `json:"server_rss_peak_bytes"`   // llama-server の VmHWM（ここまでの最大）
 	MemAvailMin  int64   `json:"mem_available_min_bytes"` // 仕事の間の MemAvailable の最小
 	TempMaxC     float64 `json:"temp_max_c"`
 }
@@ -314,6 +314,12 @@ func clampRunes(s string, n int) string {
 	}
 	r := []rune(s)
 	return string(r[:n])
+}
+
+// isTranslationModel は、翻訳専用に作られたモデル（指示文ではなく本文だけを受ける）かをファイル名で判定する。
+func isTranslationModel(path string) bool {
+	name := strings.ToLower(filepath.Base(path))
+	return strings.Contains(name, "plamo") && strings.Contains(name, "translate")
 }
 
 func benchPrompt(t benchTaskReq) string {
@@ -643,13 +649,27 @@ type benchTimings struct {
 
 func (m *manager) benchOne(ctx context.Context, cfg config, t benchTaskReq, thinking, cacheOn bool) benchTaskResult {
 	res := benchTaskResult{ID: t.ID, Kind: t.Kind, Title: t.Title, InputChars: utf8.RuneCountInString(t.Text)}
+	content := benchPrompt(t)
+	dedicated := t.Kind == "translate" && isTranslationModel(cfg["MODEL_PATH"])
+	if dedicated {
+		// 翻訳専用のモデル（PLaMo Translate など）は、指示文まで訳してしまう。本文だけを送り、
+		// 訳す先の言語は chat template の target_lang で渡す（2026-11-30 実機: 指示文が訳されて返っていた）。
+		content = t.Text
+		if t.Title != "" && strings.TrimSpace(t.Text) == "" {
+			content = t.Title
+		}
+	}
 	payload := map[string]any{
-		"model": "bench", "messages": []map[string]string{{"role": "user", "content": benchPrompt(t)}},
+		"model": "bench", "messages": []map[string]string{{"role": "user", "content": content}},
 		"temperature": 0, "max_tokens": t.MaxTokens, "stream": false, "cache_prompt": cacheOn,
 	}
 	if !thinking {
 		payload["chat_template_kwargs"] = map[string]any{"enable_thinking": false}
 		payload["reasoning_format"] = "none"
+	}
+	if dedicated {
+		payload["chat_template_kwargs"] = map[string]any{"target_lang": "ja", "enable_thinking": false}
+		payload["stop"] = []string{"<|plamo:tag|>", "<|plamo:bos|>"}
 	}
 	body, _ := json.Marshal(payload)
 	timeout := time.Duration(llmGenerateTimeout(cfg)) * time.Second

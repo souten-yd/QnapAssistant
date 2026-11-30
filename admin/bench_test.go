@@ -305,3 +305,19 @@ func TestLlamaSpeedArgs(t *testing.T) {
 		t.Fatal("missing draft model accepted")
 	}
 }
+
+// 翻訳専用のモデル（PLaMo Translate）には、指示文を付けずに本文だけを送り、target_lang で訳す先を渡す。
+// 根拠: 2026-11-30 QNAP の実機で、指示文「次の英語の記事を自然な日本語に翻訳してください」まで訳されて返った。
+func TestIsTranslationModel(t *testing.T) {
+	cases := map[string]bool{
+		"/share/Public/plamo-3-translate-0.8b-Q4_0.gguf": true,
+		"/share/Public/PLaMo-3-Translate-2B-Q4_K_M.gguf": true,
+		"/share/Public/gemma-4-E2B-it-Q4_0.gguf":         false,
+		"/share/Public/plamo-3-instruct.gguf":            false,
+	}
+	for path, want := range cases {
+		if got := isTranslationModel(path); got != want {
+			t.Errorf("%s: got %v want %v", path, got, want)
+		}
+	}
+}
