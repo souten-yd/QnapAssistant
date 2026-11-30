@@ -128,8 +128,18 @@ else
     fi
 fi
 
+# qpkg_cli -m は導入を裏で始めてすぐ戻ることがある（2026-11-30 実機: 直後に照らすと 0.5.14 のままで「失敗」と
+# 記録されたが、実際は少し後に 0.7.0 が入っていた）。版が変わるまで最大 UPDATE_WAIT_SECONDS 待ってから照らす。
+WAIT_LIMIT="${UPDATE_WAIT_SECONDS:-600}"
+WAITED=0
 NOW="$(installed_version)"
-[ "$NOW" = "$TARGET_VERSION" ] || fail "installed version is '$NOW', expected '$TARGET_VERSION'"
+while [ "$NOW" != "$TARGET_VERSION" ] && [ "$WAITED" -lt "$WAIT_LIMIT" ]; do
+    write_state installing "Installing QnapAssistant $TARGET_VERSION (waiting ${WAITED}s)"
+    sleep 5
+    WAITED=$((WAITED + 5))
+    NOW="$(installed_version)"
+done
+[ "$NOW" = "$TARGET_VERSION" ] || fail "installed version is '$NOW', expected '$TARGET_VERSION' (waited ${WAITED}s)"
 
 write_state restarting "Restarting QnapAssistant $TARGET_VERSION"
 restart_existing_package

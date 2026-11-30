@@ -467,3 +467,36 @@ func TestRemoteSwitchClosesEverythingAndRevokesTokens(t *testing.T) {
 		t.Fatalf("re-paired token: %d", rr.Code)
 	}
 }
+
+func TestUpdateScriptWaitsForAsyncInstall(t *testing.T) {
+	// 目的: qpkg_cli -m が導入を裏で始めてすぐ戻っても、版が変わるまで待ってから照らす（すぐ照らして「失敗」にしない）。
+	// 根拠: 2026-11-30 QNAP 実機で、直後の照らしが 0.5.14 のままで失敗と記録されたが、実際は少し後に 0.7.0 が入っていた。
+	work := t.TempDir()
+	pkg := filepath.Join(work, "QnapAssistant_1.0.0_x86_64.qpkg")
+	_ = os.WriteFile(pkg, []byte("fake qpkg"), 0644)
+	sum := sha256.Sum256([]byte("fake qpkg"))
+	shaFile := pkg + ".sha256"
+	_ = os.WriteFile(shaFile, []byte(hex.EncodeToString(sum[:])+"  x\n"), 0644)
+	cli := filepath.Join(work, "qpkg_cli")
+	_ = os.WriteFile(cli, []byte("#!/bin/sh\nexit 0\n"), 0755)
+	counter := filepath.Join(work, "calls")
+	getcfg := filepath.Join(work, "getcfg")
+	// 4 回目の問い合わせから新しい版を返す（導入が裏で少し遅れて終わる）
+	_ = os.WriteFile(getcfg, []byte("#!/bin/sh\nn=$(cat "+counter+" 2>/dev/null || echo 0); n=$((n+1)); echo $n > "+counter+"\nif [ $n -ge 4 ]; then echo 1.0.0; else echo 0.9.0; fi\n"), 0755)
+	run := func(wait string) string {
+		_ = os.Remove(counter)
+		state := filepath.Join(work, "state-"+wait)
+		cmd := exec.Command("/bin/sh", "../shared/update-self.sh", "file://"+pkg, "file://"+shaFile, "1.0.0", filepath.Base(pkg), state)
+		cmd.Env = append(os.Environ(), "QNAPASSISTANT_DATA_DIR="+filepath.Join(work, "data"), "QNAPASSISTANT_QPKG_CLI="+cli,
+			"QNAPASSISTANT_GETCFG="+getcfg, "QNAPASSISTANT_UPDATE_LOG="+filepath.Join(work, "log"), "UPDATE_WAIT_SECONDS="+wait)
+		_ = cmd.Run()
+		b, _ := os.ReadFile(state)
+		return string(b)
+	}
+	if st := run("30"); !strings.Contains(st, "status=complete") {
+		t.Fatalf("must wait for the async install and complete: %q", st)
+	}
+	if st := run("0"); !strings.Contains(st, "status=failed") {
+		t.Fatalf("with no waiting the stale version must fail: %q", st)
+	}
+}
