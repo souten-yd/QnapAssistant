@@ -17,6 +17,7 @@ import (
 	"fmt"
 	"io"
 	"math/big"
+	"net"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -53,8 +54,9 @@ type remoteLoadSettings struct {
 }
 
 type remoteState struct {
-	Tokens []remoteToken      `json:"tokens"`
-	Load   remoteLoadSettings `json:"load"`
+	Disabled bool               `json:"disabled,omitempty"` // 遠隔の操作の入り切り（既定は有効。切った状態は再起動しても保つ）
+	Tokens   []remoteToken      `json:"tokens"`
+	Load     remoteLoadSettings `json:"load"`
 }
 
 var loadFlushChoices = []int{15, 30, 60, 180, 360}
@@ -105,6 +107,7 @@ func (a *remoteAuth) loadLocked() {
 		var s remoteState
 		if json.Unmarshal(b, &s) == nil {
 			a.state.Tokens = s.Tokens
+			a.state.Disabled = s.Disabled
 			if s.Load.valid() {
 				a.state.Load = s.Load
 			}
@@ -430,4 +433,106 @@ func (m *manager) handleRemoteLoadSettings(w http.ResponseWriter, r *http.Reques
 	}
 	remoteLoad.wake()
 	writeJSON(w, map[string]any{"ok": true, "load_settings": s})
+}
+
+func (a *remoteAuth) isEnabled() bool {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	a.loadLocked()
+	return !a.state.Disabled
+}
+
+// setEnabled は遠隔の操作の入り切り。切ると発行済みの token を全部消し、ペアリング番号も無効にする（入れ直したらペアリングし直し）。
+func (a *remoteAuth) setEnabled(on bool) error {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	a.loadLocked()
+	prev := a.state
+	a.state.Disabled = !on
+	if !on {
+		a.state.Tokens = nil
+		a.lastUsed = map[string]int64{}
+		a.pairCode = ""
+	}
+	if err := a.saveLocked(); err != nil {
+		a.state = prev
+		return err
+	}
+	return nil
+}
+
+// lanPeer は TCP の相手のアドレスが LAN の私的アドレス（10/8・172.16/12・192.168/16）か、この機械自身の loopback か。
+// X-Forwarded-For などの頭は見ない。Tailscale（100.64/10）・リンクローカル・IPv6 の公開/ULA・インターネット側は断る。
+func lanPeer(remoteAddr string) bool {
+	host, _, err := net.SplitHostPort(remoteAddr)
+	if err != nil {
+		host = remoteAddr
+	}
+	ip := net.ParseIP(host)
+	if ip == nil {
+		return false
+	}
+	if v4 := ip.To4(); v4 != nil {
+		ip = v4
+	}
+	if ip.IsLoopback() {
+		return true
+	}
+	for _, c := range lanNets {
+		if c.Contains(ip) {
+			return true
+		}
+	}
+	return false
+}
+
+var lanNets = func() []*net.IPNet {
+	var out []*net.IPNet
+	for _, c := range []string{"10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16"} {
+		_, n, _ := net.ParseCIDR(c)
+		out = append(out, n)
+	}
+	return out
+}()
+
+// remoteGate は /api/remote/* の全部の入口: LAN の外は 403（token があっても）。無効のときも閉じる（alwaysOpen は入り切りの口だけ）。
+func remoteGate(alwaysOpen bool, next http.HandlerFunc) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		if !lanPeer(r.RemoteAddr) {
+			http.Error(w, "remote operations are accepted from the LAN only", http.StatusForbidden)
+			return
+		}
+		if !alwaysOpen && !remoteAuthState.isEnabled() {
+			http.Error(w, "remote operations are disabled on this QNAP", http.StatusForbidden)
+			return
+		}
+		next(w, r)
+	}
+}
+
+// GET /api/remote/enabled（LAN のみ・認証なし・状態だけ）／ PUT（画面から。同じ origin のブラウザだけ）
+func (m *manager) handleRemoteEnabled(w http.ResponseWriter, r *http.Request) {
+	switch r.Method {
+	case http.MethodGet:
+		writeJSON(w, map[string]any{"enabled": remoteAuthState.isEnabled()})
+	case http.MethodPut:
+		if !browserSameOrigin(r) {
+			http.Error(w, "must be done from this QnapAssistant web UI", http.StatusForbidden)
+			return
+		}
+		var body struct {
+			Enabled bool `json:"enabled"`
+		}
+		if json.NewDecoder(io.LimitReader(r.Body, 256)).Decode(&body) != nil {
+			http.Error(w, "invalid JSON", http.StatusBadRequest)
+			return
+		}
+		if err := remoteAuthState.setEnabled(body.Enabled); err != nil {
+			http.Error(w, err.Error(), http.StatusInternalServerError)
+			return
+		}
+		writeJSON(w, map[string]any{"ok": true, "enabled": body.Enabled})
+	default:
+		w.WriteHeader(http.StatusMethodNotAllowed)
+	}
 }

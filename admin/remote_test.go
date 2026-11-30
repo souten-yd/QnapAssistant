@@ -43,6 +43,7 @@ func newRemoteTestEnv(t *testing.T) (*manager, *http.ServeMux, string) {
 
 func do(mux http.Handler, method, path, token string, body string, hdr map[string]string) *httptest.ResponseRecorder {
 	req := httptest.NewRequest(method, path, strings.NewReader(body))
+	req.RemoteAddr = "192.168.1.20:50000"
 	if token != "" {
 		req.Header.Set("Authorization", "Bearer "+token)
 	}
@@ -382,7 +383,7 @@ func TestRemoteCardIsInjectedIntoThePage(t *testing.T) {
 	rr := httptest.NewRecorder()
 	m.handleUpdateUI(rr, httptest.NewRequest("GET", "/", nil))
 	body := rr.Body.String()
-	if !strings.Contains(body, `id="remoteCard"`) || !strings.Contains(body, "/api/remote/pair/start") {
+	if !strings.Contains(body, `id="remoteEnabled"`) || !strings.Contains(body, `id="remoteCard"`) || !strings.Contains(body, "/api/remote/pair/start") {
 		t.Fatal("remote card missing from the admin page")
 	}
 }
@@ -391,5 +392,78 @@ func BenchmarkLoadSample(b *testing.B) {
 	l := &loadRecorder{dir: b.TempDir(), wakeCh: make(chan struct{}, 1), prevProc: map[int]procPrev{}}
 	for i := 0; i < b.N; i++ {
 		l.sample()
+	}
+}
+
+func TestOnlyLANPeersAreAccepted(t *testing.T) {
+	// 目的: 新しい口は TCP の相手が LAN の私的アドレス（RFC1918）か loopback のときだけ。Tailscale・公開・IPv6 の公開/ULA は断る。
+	// 根拠: 利用者（2026-11-30）「LAN でしか使わない」。X-Forwarded-For などの頭は信じない。
+	for addr, want := range map[string]bool{
+		"10.1.2.3:1": true, "172.16.0.5:1": true, "172.31.255.1:1": true, "192.168.0.9:1": true, "127.0.0.1:1": true, "[::1]:1": true, "[::ffff:192.168.1.5]:1": true,
+		"172.32.0.1:1": false, "100.64.0.1:1": false, "100.101.102.103:1": false, "8.8.8.8:1": false, "169.254.1.1:1": false, "[2001:db8::1]:1": false, "[fd00::1]:1": false, "[fe80::1]:1": false, "garbage": false,
+	} {
+		if got := lanPeer(addr); got != want {
+			t.Errorf("lanPeer(%q)=%v want %v", addr, got, want)
+		}
+	}
+	_, mux, _ := newRemoteTestEnv(t)
+	tok := pairToken(t, mux, `["read","update"]`)
+	for _, remote := range []string{"100.64.1.2:5000", "203.0.113.9:5000", "[2001:db8::2]:5000"} {
+		for _, ep := range [][2]string{{"GET", "/api/remote/load"}, {"GET", "/api/remote/export"}, {"GET", "/api/remote/update"}, {"POST", "/api/remote/update"}, {"POST", "/api/remote/pair"}, {"POST", "/api/remote/pair/start"}, {"GET", "/api/remote/tokens"}} {
+			req := httptest.NewRequest(ep[0], ep[1], strings.NewReader("{}"))
+			req.RemoteAddr = remote
+			req.Header.Set("Authorization", "Bearer "+tok)
+			req.Header.Set("X-Forwarded-For", "192.168.1.2") // 偽装の頭は無視される
+			req.Header.Set("X-Real-IP", "192.168.1.2")
+			req.Header.Set("Origin", "http://example.com")
+			rr := httptest.NewRecorder()
+			mux.ServeHTTP(rr, req)
+			if rr.Code != 403 {
+				t.Fatalf("%s %s from %s with a valid token: %d, want 403", ep[0], ep[1], remote, rr.Code)
+			}
+		}
+	}
+}
+
+func TestRemoteSwitchClosesEverythingAndRevokesTokens(t *testing.T) {
+	// 目的: 無効にすると新しい口はすべて閉じ、発行済みの token も使えない。無効の状態は再起動（再読み込み）しても保つ。既定は有効。
+	// 根拠: 利用者（2026-11-30）「後で無効にするボタンもつけて」。
+	_, mux, dir := newRemoteTestEnv(t)
+	origin := map[string]string{"Origin": "http://example.com"}
+	if rr := do(mux, "GET", "/api/remote/enabled", "", "", nil); rr.Code != 200 || !strings.Contains(rr.Body.String(), `"enabled":true`) {
+		t.Fatalf("default must be enabled: %d %s", rr.Code, rr.Body)
+	}
+	tok := pairToken(t, mux, `["read","update"]`)
+	if rr := do(mux, "PUT", "/api/remote/enabled", "", `{"enabled":false}`, nil); rr.Code != 403 {
+		t.Fatalf("switch needs the web UI origin: %d", rr.Code)
+	}
+	if rr := do(mux, "PUT", "/api/remote/enabled", "", `{"enabled":false}`, origin); rr.Code != 200 {
+		t.Fatalf("disable: %d", rr.Code)
+	}
+	for _, ep := range [][2]string{{"GET", "/api/remote/load"}, {"GET", "/api/remote/export"}, {"GET", "/api/remote/update"}, {"POST", "/api/remote/update"}, {"POST", "/api/remote/pair"}, {"POST", "/api/remote/pair/start"}, {"GET", "/api/remote/tokens"}} {
+		h := map[string]string{"Origin": "http://example.com", "X-Qnap-Update-Confirm": "install"}
+		if rr := do(mux, ep[0], ep[1], tok, "{}", h); rr.Code != 403 || !strings.Contains(rr.Body.String(), "disabled") {
+			t.Fatalf("%s %s while disabled: %d %s", ep[0], ep[1], rr.Code, rr.Body)
+		}
+	}
+	// 再起動（ファイルから読み直し）しても無効のまま
+	path := remoteAuthState.path
+	remoteAuthState = &remoteAuth{lastUsed: map[string]int64{}, path: path}
+	if remoteAuthState.isEnabled() {
+		t.Fatal("disabled state must survive a restart")
+	}
+	b, _ := os.ReadFile(filepath.Join(dir, "remote.json"))
+	if strings.Contains(string(b), hashToken(tok)) {
+		t.Fatal("tokens must be removed from disk when disabled")
+	}
+	// 有効に戻しても古い token は使えない（ペアリングし直し）
+	if rr := do(mux, "PUT", "/api/remote/enabled", "", `{"enabled":true}`, origin); rr.Code != 200 {
+		t.Fatalf("enable: %d", rr.Code)
+	}
+	if rr := do(mux, "GET", "/api/remote/load", tok, "", nil); rr.Code != 401 {
+		t.Fatalf("old token after re-enable: %d", rr.Code)
+	}
+	if rr := do(mux, "GET", "/api/remote/load", pairToken(t, mux, `["read"]`), "", nil); rr.Code != 200 {
+		t.Fatalf("re-paired token: %d", rr.Code)
 	}
 }

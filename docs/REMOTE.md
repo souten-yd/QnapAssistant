@@ -2,6 +2,11 @@
 
 決まり: 今ある口は変えない。**新しく足した `/api/remote/*`（pair・tokens・load/settings 以外）は token 必須**。
 
+## LAN だけ・無効にするスイッチ
+- `/api/remote/*` は **TCP の相手が LAN の私的アドレス（10/8・172.16/12・192.168/16）か loopback のときだけ**受け付ける（X-Forwarded-For は見ない）。Tailscale（100.64/10）・公開アドレス・IPv6 の公開/ULA は token があっても 403。
+- 管理画面（更新タブ）の「遠隔の操作を有効にする」スイッチ。無効にすると新しい口は全部 403（`remote operations are disabled`）、発行済みの token は削除、状態は `remote.json` に残り再起動後も保つ。有効に戻したらペアリングし直し。既定は有効。`GET /api/remote/enabled`（LAN のみ・認証なし）で状態だけ読める。
+- 既存の口（認証なし）は変更なし。
+
 ## 鍵
 1. 管理画面（更新タブ）の「ペアリング番号を出す」で 6 桁の番号（5 分有効・1 回で無効・5 回違えたら無効）。
 2. PC から `POST /api/remote/pair {"code","name","scopes":["read","update"]}` → `{"token"}`（本体はここで 1 回だけ）。

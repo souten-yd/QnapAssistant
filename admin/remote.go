@@ -13,14 +13,16 @@ import (
 )
 
 func (m *manager) registerRemote(mux *http.ServeMux) {
-	mux.HandleFunc("/api/remote/pair/start", m.handleRemotePairStart)
-	mux.HandleFunc("/api/remote/pair", m.handleRemotePair)
-	mux.HandleFunc("/api/remote/tokens", m.handleRemoteTokens)
-	mux.HandleFunc("/api/remote/tokens/revoke", m.handleRemoteTokenRevoke)
-	mux.HandleFunc("/api/remote/load/settings", m.handleRemoteLoadSettings)
-	mux.HandleFunc("/api/remote/update", m.handleRemoteUpdate)
-	mux.HandleFunc("/api/remote/load", requireToken(scopeRead, m.handleRemoteLoad))
-	mux.HandleFunc("/api/remote/export", requireToken(scopeRead, m.handleRemoteExport))
+	g := func(h http.HandlerFunc) http.HandlerFunc { return remoteGate(false, h) }
+	mux.HandleFunc("/api/remote/enabled", remoteGate(true, m.handleRemoteEnabled))
+	mux.HandleFunc("/api/remote/pair/start", g(m.handleRemotePairStart))
+	mux.HandleFunc("/api/remote/pair", g(m.handleRemotePair))
+	mux.HandleFunc("/api/remote/tokens", g(m.handleRemoteTokens))
+	mux.HandleFunc("/api/remote/tokens/revoke", g(m.handleRemoteTokenRevoke))
+	mux.HandleFunc("/api/remote/load/settings", g(m.handleRemoteLoadSettings))
+	mux.HandleFunc("/api/remote/update", g(m.handleRemoteUpdate))
+	mux.HandleFunc("/api/remote/load", g(requireToken(scopeRead, m.handleRemoteLoad)))
+	mux.HandleFunc("/api/remote/export", g(requireToken(scopeRead, m.handleRemoteExport)))
 }
 
 // handleRemoteUpdate: GET は read、POST は update の権限の token だけ。
