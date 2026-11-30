@@ -12,6 +12,7 @@ func (m *manager) handleUpdateUI(w http.ResponseWriter, r *http.Request) {
 	}
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	html := injectUpdateUI(renderedIndexHTML())
+	html = injectRemoteUI(html)
 	html = injectOpenRouterBillingUI(html)
 	html = injectOpenRouterFallbackUI(html)
 	html = injectOpenRouterVoiceHealthUI(html)

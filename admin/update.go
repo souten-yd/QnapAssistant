@@ -19,10 +19,11 @@ import (
 	"time"
 )
 
-const (
-	defaultUpdateReleaseAPI = "https://api.github.com/repos/souten-yd/QnapAssistant/releases/latest"
-	updateStatePath         = "/share/Public/QnapAssistant/update-state"
-	updateLogPath           = "/share/Public/QnapAssistant/update.log"
+const defaultUpdateReleaseAPI = "https://api.github.com/repos/souten-yd/QnapAssistant/releases/latest"
+
+var (
+	updateStatePath = "/share/Public/QnapAssistant/update-state" // 試験で差し替える
+	updateLogPath   = "/share/Public/QnapAssistant/update.log"
 )
 
 var (
@@ -56,16 +57,16 @@ type githubRelease struct {
 }
 
 type updateReleaseInfo struct {
-	Version         string
-	Name            string
-	ReleaseURL      string
-	Notes           string
-	PublishedAt     string
-	PackageName     string
-	PackageURL      string
-	PackageSize     int64
-	ChecksumName    string
-	ChecksumURL     string
+	Version      string
+	Name         string
+	ReleaseURL   string
+	Notes        string
+	PublishedAt  string
+	PackageName  string
+	PackageURL   string
+	PackageSize  int64
+	ChecksumName string
+	ChecksumURL  string
 }
 
 type updateState struct {
@@ -212,7 +213,21 @@ func fetchLatestUpdateRelease(ctx context.Context, force bool) (updateReleaseInf
 	}
 	updateCache.Unlock()
 
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, updateReleaseAPI, nil)
+	info, err := fetchReleaseFromAPI(ctx, updateReleaseAPI)
+	if err != nil {
+		return updateReleaseInfo{}, err
+	}
+	updateCache.Lock()
+	updateCache.apiURL = updateReleaseAPI
+	updateCache.at = time.Now()
+	updateCache.info = info
+	updateCache.Unlock()
+	return info, nil
+}
+
+// fetchReleaseFromAPI は GitHub Releases の 1 件（latest か tag）を取り、取得先がこのリポジトリの Release だけであることを検査する。
+func fetchReleaseFromAPI(ctx context.Context, apiURL string) (updateReleaseInfo, error) {
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, apiURL, nil)
 	if err != nil {
 		return updateReleaseInfo{}, err
 	}
@@ -230,16 +245,7 @@ func fetchLatestUpdateRelease(ctx context.Context, force bool) (updateReleaseInf
 	if err := json.NewDecoder(resp.Body).Decode(&rel); err != nil {
 		return updateReleaseInfo{}, err
 	}
-	info, err := releaseInfoFromGitHub(rel)
-	if err != nil {
-		return updateReleaseInfo{}, err
-	}
-	updateCache.Lock()
-	updateCache.apiURL = updateReleaseAPI
-	updateCache.at = time.Now()
-	updateCache.info = info
-	updateCache.Unlock()
-	return info, nil
+	return releaseInfoFromGitHub(rel)
 }
 
 func readUpdateState(path string) updateState {
@@ -313,7 +319,7 @@ func (m *manager) handleUpdateCheck(w http.ResponseWriter, r *http.Request) {
 	}
 	writeJSON(w, map[string]any{
 		"current_version": current,
-		"latest_version": info.Version,
+		"latest_version":  info.Version,
 		"available":       available,
 		"release_name":    info.Name,
 		"release_url":     info.ReleaseURL,
@@ -378,25 +384,32 @@ func (m *manager) handleUpdateApply(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	if code, err := m.startUpdateJob(info); err != nil {
+		http.Error(w, err.Error(), code)
+		return
+	}
+	writeJSON(w, map[string]any{"ok": true, "target_version": info.Version, "status": "starting"})
+}
+
+// startUpdateJob は update-self.sh（ダウンロード → SHA-256 検証 → qpkg_cli で導入 → 再起動）を切り離して起動する。
+// 画面の更新（handleUpdateApply）と遠隔の更新（remote_update.go）が同じ道を通る。検証に失敗すれば何も入れず、今の版のまま。
+// 戻り値は失敗したときの HTTP 状態。
+func (m *manager) startUpdateJob(info updateReleaseInfo) (int, error) {
 	helperSource := filepath.Join(m.qpkgDir, "update-self.sh")
 	helper, err := os.ReadFile(helperSource)
 	if err != nil {
-		http.Error(w, "self-update helper is unavailable: "+err.Error(), http.StatusInternalServerError)
-		return
+		return http.StatusInternalServerError, fmt.Errorf("self-update helper is unavailable: %w", err)
 	}
 	tmpHelper := filepath.Join("/tmp", fmt.Sprintf("qnapassistant-update-%d.sh", os.Getpid()))
 	if err := os.WriteFile(tmpHelper, helper, 0700); err != nil {
-		http.Error(w, err.Error(), http.StatusInternalServerError)
-		return
+		return http.StatusInternalServerError, err
 	}
 	if err := writeUpdateState(updateStatePath, updateState{Status: "starting", TargetVersion: info.Version, Message: "Updater started", UpdatedAt: time.Now().Unix()}); err != nil {
-		http.Error(w, err.Error(), http.StatusInternalServerError)
-		return
+		return http.StatusInternalServerError, err
 	}
 	logFile, err := os.OpenFile(updateLogPath, os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0644)
 	if err != nil {
-		http.Error(w, err.Error(), http.StatusInternalServerError)
-		return
+		return http.StatusInternalServerError, err
 	}
 	cmd := exec.Command("/bin/sh", tmpHelper, info.PackageURL, info.ChecksumURL, info.Version, info.PackageName, updateStatePath)
 	cmd.Stdout = logFile
@@ -405,13 +418,12 @@ func (m *manager) handleUpdateApply(w http.ResponseWriter, r *http.Request) {
 	if err := cmd.Start(); err != nil {
 		logFile.Close()
 		_ = writeUpdateState(updateStatePath, updateState{Status: "failed", TargetVersion: info.Version, Message: err.Error(), UpdatedAt: time.Now().Unix()})
-		http.Error(w, err.Error(), http.StatusInternalServerError)
-		return
+		return http.StatusInternalServerError, err
 	}
 	go func() {
 		_ = cmd.Wait()
 		_ = logFile.Close()
 		_ = os.Remove(tmpHelper)
 	}()
-	writeJSON(w, map[string]any{"ok": true, "target_version": info.Version, "status": "starting"})
+	return 0, nil
 }

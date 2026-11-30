@@ -42,6 +42,19 @@ type manager struct {
 	jobs map[string]*llmJob
 	jobQueue chan *llmJob
 	download       downloadState
+
+	// Device of the running llama-server ("gpu" or "cpu") and why.
+	activeDevice string
+	activeNote   string
+	// gpuFailed: an automatic GPU start died before becoming ready; use the CPU build until the service restarts.
+	gpuFailed bool
+	probe     *gpuProbe
+
+	// Benchmark (bench.go): benchMu is write-locked while a benchmark runs; benchOverride is an in-memory
+	// config overlay (never written to config.env, so a crash or restart returns to the saved settings).
+	benchMu       sync.RWMutex
+	benchOverride config
+	benchRun      *benchRunState
 }
 
 func (m *manager) backendRunningLocked() bool { return m.cmd != nil && m.cmd.Process != nil }
@@ -50,8 +63,7 @@ func (m *manager) startBackend(ctx context.Context) error {
 	m.startMu.Lock()
 	defer m.startMu.Unlock()
 
-	cfg, _ := loadConfig(m.configPath)
-	cfg = defaults(cfg)
+	cfg := m.effectiveConfig()
 	if normalizedLLMProvider(cfg) != "local" {
 		return nil
 	}
@@ -72,14 +84,18 @@ func (m *manager) startBackend(ctx context.Context) error {
 	}
 
 	if err := ctx.Err(); err != nil { return err }
-	server := filepath.Join(m.qpkgDir, "bin", "llama-server")
 	args := []string{"--model", model, "--host", "127.0.0.1", "--port", cfg["BACKEND_PORT"], "--threads", cfg["THREADS"], "--threads-batch", cfg["THREADS_BATCH"], "--ctx-size", cfg["CONTEXT"], "--batch-size", cfg["BATCH"], "--ubatch-size", cfg["UBATCH"], "--parallel", cfg["PARALLEL"]}
+	speed, err := llamaSpeedArgs(cfg)
+	if err != nil {
+		return err
+	}
+	args = append(args, speed...)
 	extra, err := splitArgs(cfg["EXTRA_ARGS"])
 	if err != nil {
 		return err
 	}
 	args = append(args, extra...)
-	logPath := "/share/Public/QnapAssistant/llama-server.log"
+	logPath := llamaLogPath
 	if err := os.MkdirAll(filepath.Dir(logPath), 0755); err != nil {
 		return err
 	}
@@ -87,7 +103,13 @@ func (m *manager) startBackend(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	cmd := exec.Command(server, args...)
+	plan, err := planBackend(cfg, m.qpkgDir, args, m.cachedProbe, m.gpuFailed)
+	if err != nil {
+		lf.Close()
+		return err
+	}
+	fmt.Fprintf(lf, "[qnap-assistant] llama-server device=%s (%s)\n", plan.Device, plan.Note)
+	cmd := plan.Cmd
 	cmd.Stdout = lf
 	cmd.Stderr = lf
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
@@ -97,6 +119,7 @@ func (m *manager) startBackend(ctx context.Context) error {
 	}
 	m.mu.Lock()
 	m.cmd = cmd
+	m.activeDevice, m.activeNote = plan.Device, plan.Note
 	m.startedAt = time.Now()
 	m.lastUsed = time.Now()
 	m.mu.Unlock()
@@ -142,14 +165,38 @@ func (m *manager) stopBackendLocked() error {
 	return nil
 }
 
+// ensureReady waits while a benchmark owns the LLM (bench.go), then makes the local model ready.
 func (m *manager) ensureReady(ctx context.Context) error {
-	cfg, _ := loadConfig(m.configPath)
-	cfg = defaults(cfg)
+	m.waitBenchIdle()
+	return m.ensureReadyNoGate(ctx)
+}
+
+func (m *manager) ensureReadyNoGate(ctx context.Context) error {
+	cfg := m.effectiveConfig()
 	if normalizedLLMProvider(cfg) == "openrouter" {
 		return m.openRouterReady()
 	}
 	ctx, cancel := context.WithTimeout(ctx, time.Duration(llmLoadTimeout(cfg))*time.Second)
 	defer cancel()
+	err := m.readyOnce(ctx, cfg)
+	if err != nil && errors.Is(err, errBackendExited) && normalizedDevice(cfg) == deviceAuto {
+		m.mu.Lock()
+		wasGPU := m.activeDevice == deviceGPU
+		if wasGPU {
+			m.gpuFailed = true
+		}
+		m.mu.Unlock()
+		if wasGPU {
+			log.Printf("llama-server (GPU) exited before becoming ready; retrying on the CPU build")
+			return m.readyOnce(ctx, cfg)
+		}
+	}
+	return err
+}
+
+var errBackendExited = errors.New("llama-server exited before becoming ready")
+
+func (m *manager) readyOnce(ctx context.Context, cfg config) error {
 	if err := m.startBackend(ctx); err != nil {
 		return err
 	}
@@ -174,7 +221,7 @@ func (m *manager) ensureReady(ctx context.Context) error {
 			running := m.backendRunningLocked()
 			m.mu.Unlock()
 			if !running {
-				return errors.New("llama-server exited before becoming ready")
+				return errBackendExited
 			}
 		}
 	}
@@ -184,12 +231,14 @@ func (m *manager) ensureReady(ctx context.Context) error {
 // the middle of a voice request. It is harmless for OpenRouter and also gives
 // status consumers a consistent active request count.
 func (m *manager) beginLLMUse() func() {
+	m.benchMu.RLock() // a running benchmark holds the write lock: other LLM requests wait here
 	m.startMu.Lock()
 	m.mu.Lock()
 	m.activeRequests++
 	m.lastUsed = time.Now()
 	m.mu.Unlock()
 	m.startMu.Unlock()
+	m.benchMu.RUnlock()
 	return func() {
 		m.mu.Lock()
 		if m.activeRequests > 0 {

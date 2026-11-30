@@ -31,6 +31,20 @@ LLM_IDLE_TIMEOUT_SECONDS=300
 
 `LLM_AUTO_UNLOAD=0` は常駐、`1` は指定秒数のアイドル後にローカルllama.cppを停止します。生成中のstreamはactive requestとして保護され、途中でアンロードされません。
 
+### LAN からのベンチマーク（v0.7.0）
+LAN の PC から `POST /api/remote/bench` で、モデル・スレッド・文脈・prompt cache・CPU/内蔵GPU・MTP を変えて速さを測れます（token 不要・LAN の私的アドレスだけ・「遠隔の操作」のスイッチで閉じる。流している間はほかの LLM の要求が待たされ、終わるともとのモデルと設定に戻ります）。詳しくは `docs/REMOTE.md`。
+
+### 内蔵GPU（Vulkan・実験的）
+
+```text
+LLM_DEVICE=auto     # auto（既定）/ cpu / gpu
+GPU_LAYERS=all      # all または層の数（0 で GPU に載せない）
+```
+
+QPKG にはCPU版（静的）に加えて Vulkan 版 llama-server（`bin/vulkan/`・Mesa ANV と glibc 同梱）が入っています。`auto` は内蔵GPU（`/dev/dri/renderD*` と Vulkan の実デバイス）を確認でき次第それを使い、使えない・起動に失敗したときはCPU版へ自動で戻ります。`gpu` は使えなければ起動しません。使ったデバイスは `llama-server.log` の先頭行（`[qnap-assistant] llama-server device=...`）と「診断」の自己診断で確認できます。
+
+注意：TS-253Be のGPUはCPUとメモリを共有するため、生成（tok/s）は帯域で決まりCPUとあまり変わらない可能性があります。効くのは主に入力の読み込み（prompt）側です。必ず `llama-bench`・実リクエストでCPU（`LLM_DEVICE=cpu`）と比べてください。
+
 ### OpenRouter
 
 ```text

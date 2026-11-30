@@ -233,6 +233,27 @@ fallbacks cannot leak into free-only mode.
 Other OpenAI-compatible endpoints are proxied without a request-body rewrite.
 When `LLM_PROVIDER=local`, behavior remains the existing local llama.cpp path.
 
+## Local llama.cpp device (CPU / integrated GPU)
+
+`LLM_DEVICE` selects the llama-server build for `LLM_PROVIDER=local`:
+
+| Value | Behavior |
+|---|---|
+| `auto` (default) | Use the bundled Vulkan build on the Intel iGPU when `/dev/dri/renderD*` exists and the bundled Mesa ANV driver enumerates a hardware device (software rasterizers such as llvmpipe do not count). Otherwise, or if the GPU start dies before becoming ready, fall back to the static CPU build until the service restarts. |
+| `cpu` | Always the static CPU build. |
+| `gpu` | Vulkan only; the LLM does not start if no GPU is usable. |
+
+`GPU_LAYERS` (`all` or a number, default `all`) is passed as `--n-gpu-layers` to the Vulkan build. The Vulkan build runs
+through its own bundled `ld.so` with `VK_DRIVER_FILES` pinned to the bundled Intel ICD, so host libraries are never used.
+The first line of each start in `llama-server.log` records the chosen device, and the self-check lists the GPU status.
+
+### llama.cpp speed settings (v0.7.0)
+
+`PROMPT_CACHE` (`0` = `--no-cache-prompt`), `CACHE_REUSE` (`N>0` = `--cache-reuse N`), `CACHE_RAM` (MiB, blank = llama.cpp default), and
+`SPEC_DRAFT_MODEL` / `SPEC_DRAFT_N_MAX` (Gemma 4 MTP speculative decoding: `--spec-draft-model <file under MODEL_DIR> --spec-type draft-mtp
+[--spec-draft-n-max N]`, available in the bundled b12852). Defaults add no arguments. The LAN benchmark (`docs/REMOTE.md`) can change these
+temporarily without touching `config.env`.
+
 ## Local GGUF download presets
 
 The Local GGUF models card includes **Ornith 1.0 9B Q4_K_M**
