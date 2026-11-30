@@ -6,12 +6,13 @@ SHA_URL="${2:-}"
 TARGET_VERSION="${3:-}"
 ASSET_NAME="${4:-}"
 STATE_FILE="${5:-/share/Public/QnapAssistant/update-state}"
-DATA_DIR="/share/Public/QnapAssistant"
+DATA_DIR="${QNAPASSISTANT_DATA_DIR:-/share/Public/QnapAssistant}"
 WORK_DIR="$DATA_DIR/update-cache"
 LOG_FILE="${QNAPASSISTANT_UPDATE_LOG:-$DATA_DIR/update.log}"
-QPKG_CLI="/sbin/qpkg_cli"
-GETCFG="/sbin/getcfg"
-QPKG_CONF="/etc/config/qpkg.conf"
+# QNAPASSISTANT_* の環境変数は試験用（QTS の実機では未設定で、従来の固定の場所を使う）
+QPKG_CLI="${QNAPASSISTANT_QPKG_CLI:-/sbin/qpkg_cli}"
+GETCFG="${QNAPASSISTANT_GETCFG:-/sbin/getcfg}"
+QPKG_CONF="${QNAPASSISTANT_QPKG_CONF:-/etc/config/qpkg.conf}"
 INSTALL_STARTED=0
 
 sanitize_message() {

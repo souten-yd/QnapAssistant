@@ -27,6 +27,9 @@ func main() {
 	}
 	m := &manager{qpkgDir: qpkgDir, configPath: configPath, lastUsed: time.Now()}
 	go m.idleLoop()
+	loadStop := make(chan struct{})
+	loadDone := make(chan struct{})
+	go func() { remoteLoad.run(m, loadStop); close(loadDone) }()
 
 	mux := http.NewServeMux()
 	mux.HandleFunc("/health", m.handleHealth)
@@ -69,6 +72,7 @@ func main() {
 	mux.HandleFunc("/v1/audio/speech/stream", m.withVoiceProvision(m.handleVoiceSpeechStream))
 	mux.HandleFunc("/v1/voice/chat/stream", m.withVoiceProvision(m.handleVoiceChatStreamSession))
 	mux.HandleFunc("/v1/voice/chat", m.withVoiceProvision(m.handleVoiceChatSessionAdaptive))
+	m.registerRemote(mux)
 	mux.HandleFunc("/v1/", m.handleProxyWithThinking)
 	mux.HandleFunc("/", m.handleUpdateUI)
 
@@ -114,6 +118,11 @@ func main() {
 
 	<-ctx.Done()
 	log.Printf("shutting down; unloading voice worker and local LLM")
+	close(loadStop) // 積んだ負荷の点を最後に書く
+	select {
+	case <-loadDone:
+	case <-time.After(3 * time.Second):
+	}
 	_ = m.stopVoiceWorker()
 	_ = m.stopBackend()
 	shutdownCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)

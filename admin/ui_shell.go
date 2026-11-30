@@ -23,6 +23,7 @@ var shellCardMap = []struct{ Heading, Tab, Title string }{
 	{"ローカルAI 入出力テスト", "debug", "ローカルAI 入出力テスト"},
 	{"Logs", "debug", "ログ"},
 	{"QnapAssistant Update", "update", "アップデート"},
+	{"リモート操作（推論 PC）", "update", "リモート操作（推論 PC）"},
 }
 
 const shellCSS = `<style id="qa-shell-style">
