@@ -36,7 +36,26 @@ env:
   SHERPA_CACHE_VERSION: "ts253be-static-v1"
 
 jobs:
+  # Go の試験。落ちたら QPKG を作らない（build は needs で待つ）。admin 以外の Go は voiceworker だけで、試験が無く
+  # sherpa の静的ライブラリを要するので、ここでは build-voice-worker.sh のビルドに任せる。
+  go-test:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: admin/go.mod
+          cache: false
+      - name: go vet
+        working-directory: admin
+        run: go vet ./...
+      - name: go test
+        working-directory: admin
+        run: go test -count=1 ./...
+
   build:
+    needs: go-test
     runs-on: ubuntu-24.04
     timeout-minutes: 50
     steps:

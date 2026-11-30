@@ -49,6 +49,12 @@ type manager struct {
 	// gpuFailed: an automatic GPU start died before becoming ready; use the CPU build until the service restarts.
 	gpuFailed bool
 	probe     *gpuProbe
+
+	// Benchmark (bench.go): benchMu is write-locked while a benchmark runs; benchOverride is an in-memory
+	// config overlay (never written to config.env, so a crash or restart returns to the saved settings).
+	benchMu       sync.RWMutex
+	benchOverride config
+	benchRun      *benchRunState
 }
 
 func (m *manager) backendRunningLocked() bool { return m.cmd != nil && m.cmd.Process != nil }
@@ -57,8 +63,7 @@ func (m *manager) startBackend(ctx context.Context) error {
 	m.startMu.Lock()
 	defer m.startMu.Unlock()
 
-	cfg, _ := loadConfig(m.configPath)
-	cfg = defaults(cfg)
+	cfg := m.effectiveConfig()
 	if normalizedLLMProvider(cfg) != "local" {
 		return nil
 	}
@@ -80,12 +85,17 @@ func (m *manager) startBackend(ctx context.Context) error {
 
 	if err := ctx.Err(); err != nil { return err }
 	args := []string{"--model", model, "--host", "127.0.0.1", "--port", cfg["BACKEND_PORT"], "--threads", cfg["THREADS"], "--threads-batch", cfg["THREADS_BATCH"], "--ctx-size", cfg["CONTEXT"], "--batch-size", cfg["BATCH"], "--ubatch-size", cfg["UBATCH"], "--parallel", cfg["PARALLEL"]}
+	speed, err := llamaSpeedArgs(cfg)
+	if err != nil {
+		return err
+	}
+	args = append(args, speed...)
 	extra, err := splitArgs(cfg["EXTRA_ARGS"])
 	if err != nil {
 		return err
 	}
 	args = append(args, extra...)
-	logPath := "/share/Public/QnapAssistant/llama-server.log"
+	logPath := llamaLogPath
 	if err := os.MkdirAll(filepath.Dir(logPath), 0755); err != nil {
 		return err
 	}
@@ -155,9 +165,14 @@ func (m *manager) stopBackendLocked() error {
 	return nil
 }
 
+// ensureReady waits while a benchmark owns the LLM (bench.go), then makes the local model ready.
 func (m *manager) ensureReady(ctx context.Context) error {
-	cfg, _ := loadConfig(m.configPath)
-	cfg = defaults(cfg)
+	m.waitBenchIdle()
+	return m.ensureReadyNoGate(ctx)
+}
+
+func (m *manager) ensureReadyNoGate(ctx context.Context) error {
+	cfg := m.effectiveConfig()
 	if normalizedLLMProvider(cfg) == "openrouter" {
 		return m.openRouterReady()
 	}
@@ -216,12 +231,14 @@ func (m *manager) readyOnce(ctx context.Context, cfg config) error {
 // the middle of a voice request. It is harmless for OpenRouter and also gives
 // status consumers a consistent active request count.
 func (m *manager) beginLLMUse() func() {
+	m.benchMu.RLock() // a running benchmark holds the write lock: other LLM requests wait here
 	m.startMu.Lock()
 	m.mu.Lock()
 	m.activeRequests++
 	m.lastUsed = time.Now()
 	m.mu.Unlock()
 	m.startMu.Unlock()
+	m.benchMu.RUnlock()
 	return func() {
 		m.mu.Lock()
 		if m.activeRequests > 0 {

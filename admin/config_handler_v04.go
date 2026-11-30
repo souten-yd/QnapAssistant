@@ -13,7 +13,7 @@ func configKeyAllowedV04(k string) bool {
 		"LLM_PROVIDER": true, "LLM_AUTO_UNLOAD": true, "LLM_IDLE_TIMEOUT_SECONDS": true,
 		"LLM_LOAD_TIMEOUT_SECONDS": true, "LLM_GENERATE_TIMEOUT_SECONDS": true,
 		"MODEL_PATH": true, "MODEL_DIR": true, "MODEL_URL": true, "MODEL_SHA256": true, "MIN_MODEL_BYTES": true,
-		"ADMIN_PORT": true, "BACKEND_PORT": true, "THREADS": true, "THREADS_BATCH": true, "CONTEXT": true, "BATCH": true, "UBATCH": true, "PARALLEL": true, "LLM_DEVICE": true, "GPU_LAYERS": true,
+		"ADMIN_PORT": true, "BACKEND_PORT": true, "THREADS": true, "THREADS_BATCH": true, "CONTEXT": true, "BATCH": true, "UBATCH": true, "PARALLEL": true, "LLM_DEVICE": true, "GPU_LAYERS": true, "PROMPT_CACHE": true, "CACHE_REUSE": true, "CACHE_RAM": true, "SPEC_DRAFT_MODEL": true, "SPEC_DRAFT_N_MAX": true,
 		"IDLE_TIMEOUT_SECONDS": true, "EXTRA_ARGS": true,
 		"OPENROUTER_BASE_URL": true, "OPENROUTER_MODEL": true, "OPENROUTER_FALLBACK_MODELS": true, "OPENROUTER_AUTO_FREE_FALLBACK": true, "OPENROUTER_AUTO_FREE_FALLBACK_ATTEMPTS": true, "OPENROUTER_PRESET": true,
 		"OPENROUTER_TEMPERATURE": true, "OPENROUTER_TOP_P": true, "OPENROUTER_REASONING_EFFORT": true,
@@ -32,7 +32,7 @@ func configKeyAllowedV04(k string) bool {
 
 func llmRuntimeKeyV04(k string) bool {
 	switch k {
-	case "LLM_PROVIDER", "MODEL_PATH", "BACKEND_PORT", "THREADS", "THREADS_BATCH", "CONTEXT", "BATCH", "UBATCH", "PARALLEL", "LLM_DEVICE", "GPU_LAYERS", "EXTRA_ARGS":
+	case "LLM_PROVIDER", "MODEL_PATH", "BACKEND_PORT", "THREADS", "THREADS_BATCH", "CONTEXT", "BATCH", "UBATCH", "PARALLEL", "LLM_DEVICE", "GPU_LAYERS", "PROMPT_CACHE", "CACHE_REUSE", "CACHE_RAM", "SPEC_DRAFT_MODEL", "SPEC_DRAFT_N_MAX", "EXTRA_ARGS":
 		return true
 	default:
 		return false
@@ -80,6 +80,9 @@ func validateProviderConfig(c config) string {
 	}
 	if _, ok := gpuLayersArg(c); !ok {
 		return "GPU_LAYERS must be all or a number between 0 and 999"
+	}
+	if msg := validateSpeedConfig(c); msg != "" {
+		return msg
 	}
 	for _,key:=range []string{"LLM_LOAD_TIMEOUT_SECONDS","LLM_GENERATE_TIMEOUT_SECONDS"}{
 		n,err:=strconv.Atoi(strings.TrimSpace(c[key]))

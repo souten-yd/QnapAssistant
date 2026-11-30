@@ -23,6 +23,7 @@ func (m *manager) registerRemote(mux *http.ServeMux) {
 	mux.HandleFunc("/api/remote/update", g(m.handleRemoteUpdate))
 	mux.HandleFunc("/api/remote/load", g(requireToken(scopeRead, m.handleRemoteLoad)))
 	mux.HandleFunc("/api/remote/export", g(requireToken(scopeRead, m.handleRemoteExport)))
+	m.registerBench(mux)
 }
 
 // handleRemoteUpdate: GET は read、POST は update の権限の token だけ。
