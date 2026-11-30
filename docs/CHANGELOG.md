@@ -1,5 +1,13 @@
 # 変更履歴
 
+## 0.7.0（未リリース）
+
+- 内蔵 GPU（TS-253Be の Intel HD Graphics 500・Gen9）で llama.cpp を動かす **Vulkan 版 llama-server** を CPU 版と並べて同梱（`x86_64/bin/vulkan/`）。Mesa の ANV ドライバ・Vulkan ローダー・glibc を一式同梱し、同梱の ld.so 経由で起動するので QTS の glibc に依存しない。
+- 設定 `LLM_DEVICE`（`auto` 既定 / `cpu` / `gpu`）と `GPU_LAYERS`（`all` 既定 / 数）を追加。`auto` は `/dev/dri/renderD*` と Vulkan の実デバイス（ソフトウェア描画の llvmpipe は除外）を確かめ、使えなければ・GPU 起動が途中で落ちれば CPU 版へ自動で戻る。`gpu` は GPU が使えなければ起動しない。
+- 自己診断に「内蔵GPU（Vulkan）」を追加。llama-server のログ先頭に使ったデバイスを記録。
+- ビルド：`scripts/build-llama-vulkan.sh`、Actions にキャッシュ付きの Vulkan バンドル工程と検証（AVX 命令なし・同梱ローダーで起動）を追加。
+- **この版は QNAP の実機で未測定**。速さと GPU の有無は実機で確認が必要（README「内蔵GPU」）。
+
 ## 0.6.0
 
 - 同梱の llama.cpp を b6d05498（2026-08-18）から **b12852**（bb5aacd61）へ更新。Gemma 4（E2B・E4B）に対応。Qwen3 も引き続き対応。

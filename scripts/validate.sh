@@ -6,7 +6,7 @@ ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 for f in "$ROOT/shared/start-stop.sh" "$ROOT/shared/download-model.sh" "$ROOT/shared/download-voice-models.sh" "$ROOT/shared/benchmark.sh" "$ROOT/shared/voice-benchmark.sh" "$ROOT/shared/update-self.sh"; do
   sh -n "$f"
 done
-for f in "$ROOT/scripts/build-llama.sh" "$ROOT/scripts/build-voice-worker.sh" "$ROOT/scripts/build-qpkg.sh" "$ROOT/scripts/bootstrap-llama-from-qpkg.sh"; do
+for f in "$ROOT/scripts/build-llama.sh" "$ROOT/scripts/build-llama-vulkan.sh" "$ROOT/scripts/build-voice-worker.sh" "$ROOT/scripts/build-qpkg.sh" "$ROOT/scripts/bootstrap-llama-from-qpkg.sh"; do
   bash -n "$f"
 done
 grep -q '^LLM_PROVIDER=local$' "$ROOT/shared/config.env.default"
@@ -21,6 +21,8 @@ if grep -Eq 'OPENROUTER_API_KEY[[:space:]]*=' "$ROOT/shared/config.env.default";
   exit 1
 fi
 grep -q '^MODEL_PATH=/share/Public/Qwen3-0.6B-Q8_0.gguf$' "$ROOT/shared/config.env.default"
+grep -q '^LLM_DEVICE=auto$' "$ROOT/shared/config.env.default"
+grep -q '^GPU_LAYERS=all$' "$ROOT/shared/config.env.default"
 grep -q '^THINKING_MODE=off$' "$ROOT/shared/config.env.default"
 grep -q '^VOICE_REPLY_MAX_TOKENS=0$' "$ROOT/shared/config.env.default"
 grep -q '^VOICE_PROFILE_DEFAULT=generic$' "$ROOT/shared/config.env.default"

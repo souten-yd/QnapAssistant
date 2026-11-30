@@ -21,6 +21,11 @@ chmod +x "$ROOT/shared/start-stop.sh" "$ROOT/shared/download-model.sh" "$ROOT/sh
   "$ROOT/x86_64/bin/qnap-assistant" "$ROOT/x86_64/bin/llama-server" "$ROOT/x86_64/bin/llama-bench" \
   "$QDK/shared/bin/qbuild"
 
+# Optional Vulkan (iGPU) bundle: the server and the bundled loader must be executable.
+if [ -d "$ROOT/x86_64/bin/vulkan" ]; then
+  chmod +x "$ROOT/x86_64/bin/vulkan/llama-server" "$ROOT/x86_64/bin/vulkan/lib/ld-linux-x86-64.so.2"
+fi
+
 QDK_PATH="$QDK/shared" "$QDK/shared/bin/qbuild" --root "$ROOT" --build-dir "$ROOT/build" --gzip
 
 find "$ROOT/build" -maxdepth 2 -type f -name '*.qpkg' -print -exec cp {} "$DIST/" \;

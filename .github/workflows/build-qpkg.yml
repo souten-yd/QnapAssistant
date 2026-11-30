@@ -30,6 +30,7 @@ env:
   RUNTIME_CACHE_VERSION: "ts253be-sse42-static-v3-b12852"
   # Runtime inside BASELINE_QPKG_RELEASE; reused only while it matches RUNTIME_CACHE_VERSION.
   BASELINE_RUNTIME_VERSION: "ts253be-sse42-static-v1"
+  VULKAN_CACHE_VERSION: "ubuntu2404-mesa-anv-v1"
   SHERPA_ONNX_VERSION: "1.13.4"
   SHERPA_GO_LINUX_COMMIT: "a424c836679c18e71d7afcab293ea5ecf539044f"
   SHERPA_CACHE_VERSION: "ts253be-static-v1"
@@ -79,6 +80,34 @@ jobs:
         run: |
           echo "Pinned llama runtime cache/baseline unavailable; refusing automatic expensive rebuild." >&2
           exit 1
+
+      - name: Restore Vulkan (iGPU) llama runtime bundle
+        id: vulkan-cache
+        uses: actions/cache@v4
+        with:
+          path: x86_64/bin/vulkan
+          key: llama-vulkan-${{ env.VULKAN_CACHE_VERSION }}-${{ env.LLAMA_CPP_COMMIT }}-${{ hashFiles('scripts/build-llama-vulkan.sh', 'scripts/llama-patches/*.patch') }}
+
+      - name: Build Vulkan (iGPU) llama runtime bundle
+        if: steps.vulkan-cache.outputs.cache-hit != 'true'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends cmake ninja-build g++ git glslc libvulkan-dev spirv-headers mesa-vulkan-drivers
+          ./scripts/build-llama-vulkan.sh
+
+      - name: Validate Vulkan (iGPU) bundle
+        run: |
+          v=x86_64/bin/vulkan
+          test -x $v/llama-server && test -x $v/lib/ld-linux-x86-64.so.2 && test -f $v/lib/libvulkan_intel.so && test -f $v/icd/intel_icd.json
+          cat $v/VERSIONS || true
+          du -sh $v
+          # The bundle must start through its own loader without touching host libraries (no GPU on the runner: "(none)" is expected).
+          env -i PATH="$PATH" VK_DRIVER_FILES="$PWD/$v/icd/intel_icd.json" LD_LIBRARY_PATH="$PWD/$v/lib" \
+            $v/lib/ld-linux-x86-64.so.2 --library-path $v/lib $v/llama-server --list-devices
+          if objdump -d $v/llama-server | grep -E '\b(ymm[0-9]+|zmm[0-9]+)\b' -m 1; then
+            echo "Unexpected AVX/AVX-512 vector register detected in the Vulkan llama-server" >&2
+            exit 1
+          fi
 
       - name: Restore sherpa static dependencies
         id: sherpa-cache

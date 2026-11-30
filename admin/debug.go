@@ -145,6 +145,10 @@ func (m *manager) runSelfCheck() []checkResult {
 		add("runtime", "llama.cpp 実行ファイル", "ok", server, "")
 	}
 
+	if provider == "local" {
+		m.gpuSelfCheck(cfg, add)
+	}
+
 	_, memAvail, _ := systemStats()
 	if provider == "local" {
 		model := cfg["MODEL_PATH"]
